@@ -73,8 +73,19 @@ cp gotify-inbox/{plugin.json,plugin.wasm} ~/.local/share/terrazzo/plugins/gotify
 面板里点 ⚙ 填 `Gotify Base URL` 与 `Gotify Application Token`。Token 只进 **OS keychain**，
 永远不会出现在 `plugin.json`、设置 JSON 或插件源码里。
 
-## 插件模型
+## 交互
 
+面板是无边框置顶窗口，形态可配置：
+
+- **轮播**：主面板按固定周期在插件卡片间轮换；
+- **平铺**：多个独立面板纵向堆叠，每个面板可单独再开轮播；
+- 每个面板自己挑选要展示的插件，不选即展示全部已启用插件。
+
+标题栏四个入口：`✥` 编辑模式（拖动窗口 / 拖拽缩放 / 透明度滑杆）、`☰` 插件管理
+（启用禁用单个插件）、`▦` 面板管理（布局与插件分配）、`⚙` 插件设置（独立弹窗，
+凭据写入 OS keychain）。
+
+## 插件模型
 插件是一个 WebAssembly **组件**，只导出一个函数：
 
 ```wit

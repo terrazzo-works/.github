@@ -1,0 +1,147 @@
+# Terrazzo Panel
+
+**一个跨平台的桌面面板宿主，以及围绕它的 WebAssembly 插件生态。**
+
+宿主是一个透明、无边框、置顶的常驻小窗；插件是编译成 WebAssembly 组件的独立程序，
+没有 socket、没有文件系统、没有环境变量 —— 一切特权都经由宿主显式授予。
+
+[![panel-host](https://img.shields.io/github/v/release/terrazzo-works/panel-host?include_prereleases&label=panel-host&color=4b8bbe)](https://github.com/terrazzo-works/panel-host/releases)
+[![panel-spec](https://img.shields.io/github/v/release/terrazzo-works/panel-spec?include_prereleases&label=panel-spec&color=4b8bbe)](https://github.com/terrazzo-works/panel-spec/releases)
+[![panel-sdk-rust](https://img.shields.io/github/v/release/terrazzo-works/panel-sdk-rust?include_prereleases&label=panel-sdk-rust&color=4b8bbe)](https://github.com/terrazzo-works/panel-sdk-rust/releases)
+[![panel-examples](https://img.shields.io/github/v/release/terrazzo-works/panel-examples?include_prereleases&label=panel-examples&color=4b8bbe)](https://github.com/terrazzo-works/panel-examples/releases)
+
+```mermaid
+flowchart LR
+    subgraph Plugins["插件 · Wasm 组件"]
+        G["gotify-inbox"]
+        F["（你写的插件）"]
+    end
+
+    subgraph Host["panel-host · Rust + Iced 0.14"]
+        SCH["scheduler<br/>Unloaded → Running → Idle → Faulted"]
+        RT["runtime · Wasmtime 48<br/>每次调用新建 Store"]
+        REN["renderer<br/>DisplayBlock → 控件"]
+    end
+
+    SPEC["panel-spec<br/>terrazzo-works:plugin@1.0.0"]
+    KC[("OS keychain")]
+    NET["HTTP allowlist"]
+
+    G -- "fetch()" --> RT
+    F -- "fetch()" --> RT
+    SCH -- "到期调度" --> RT
+    RT -- "fetched blocks" --> REN
+    RT -- "get-credential" --> KC
+    RT -- "http-get" --> NET
+    SPEC -. "wit-bindgen 生成绑定" .-> RT
+    SPEC -. "wit-bindgen 生成绑定" .-> Plugins
+```
+
+## 仓库
+
+| 仓库 | 内容 | 语言 |
+| --- | --- | --- |
+| [panel-spec](https://github.com/terrazzo-works/panel-spec) | **契约层**：WIT 接口（`terrazzo-works:plugin@1.0.0`）+ `plugin.json` 的 JSON Schema | WIT / JSON Schema |
+| [panel-host](https://github.com/terrazzo-works/panel-host) | **宿主**：透明无边框面板窗口、Wasmtime 沙箱、调度器、渲染器、插件配置与凭据 | Rust |
+| [panel-sdk-rust](https://github.com/terrazzo-works/panel-sdk-rust) | **Rust 插件 SDK**：编译期从 WIT 生成绑定，`export_plugin!` 一行导出 | Rust |
+| [panel-examples](https://github.com/terrazzo-works/panel-examples) | **示例插件**：`gotify-inbox`（可配置、走 keychain 凭据） | Rust → Wasm |
+
+契约是唯一事实来源：宿主和三套 SDK 的 `DisplayBlock` 都由同一份 WIT 生成，SDK 里**不允许**手写副本。
+`panel-host` 内置 `scripts/sync-wit.sh --check`，vendored WIT 与 `panel-spec` 漂移会直接让 CI 失败。
+
+## 快速开始
+
+**支持平台**：Linux（X11 / Wayland）、Windows 10+、macOS（Intel / Apple Silicon）。
+每个 Release 都带四个平台的产物与 `.sha256`，见
+[panel-host releases](https://github.com/terrazzo-works/panel-host/releases)。
+
+```bash
+# 1) 宿主（Linux 需要 X11 或 Wayland 会话）
+git clone https://github.com/terrazzo-works/panel-host
+cd panel-host && cargo run
+
+# 2) 示例插件
+git clone https://github.com/terrazzo-works/panel-examples
+git clone https://github.com/terrazzo-works/panel-sdk-rust   # 兄弟目录（path 依赖）
+cd panel-examples && ./scripts/build-plugin.sh gotify-inbox
+
+# 3) 安装到宿主
+mkdir -p ~/.local/share/terrazzo/plugins/gotify-inbox
+cp gotify-inbox/{plugin.json,plugin.wasm} ~/.local/share/terrazzo/plugins/gotify-inbox/
+```
+
+面板里点 ⚙ 填 `Gotify Base URL` 与 `Gotify Application Token`。Token 只进 **OS keychain**，
+永远不会出现在 `plugin.json`、设置 JSON 或插件源码里。
+
+## 插件模型
+
+插件是一个 WebAssembly **组件**，只导出一个函数：
+
+```wit
+world panel-plugin {
+    import host;
+    export plugin;
+}
+
+interface plugin {
+    use types.{display-block};
+    fetch: func() -> list<display-block>;
+}
+```
+
+渲染原语只有三种，样式（颜色、圆角、玻璃质感）由宿主决定：
+
+| `display-block` | 语义 |
+| --- | --- |
+| `text(string)` | 文本 |
+| `%list(list<string>)` | 项目符号列表 |
+| `badge(badge-view)` | 状态徽章（`ok` / `warn` / `error`）+ 文案 |
+
+`plugin.json` 声明插件**需要什么**（从不声明**值**）：
+
+```json
+{
+  "id": "works.terrazzo.gotify-inbox",
+  "version": "0.0.1",
+  "api_version": "1.0",
+  "entry": "plugin.wasm",
+  "trigger": { "type": "interval", "seconds": 60 },
+  "limits": { "memory_mib": 32, "timeout_ms": 5000, "fuel": 200000000 },
+  "credentials": [{ "key": "gotify.token", "label": "Gotify Application Token" }],
+  "config": { "properties": { "base_url": { "type": "string", "title": "Gotify Base URL" } } }
+}
+```
+
+## 安全模型
+
+- **每次 `fetch` 一个全新 `Store`**：线性内存、fuel、epoch deadline 全部重新授予，实例用完即弃。
+- **三重预算**：`memory_mib`（`StoreLimits`）、`fuel`（指令数）、`timeout_ms`（epoch 中断）。
+  触发即进入 `Faulted`，按 1s×2ⁿ（上限 60s）退避重试。
+- **无环境权限**：插件组件只 import `terrazzo-works:plugin/{types,host}`。
+  构建目标因此是 `wasm32-unknown-unknown` 而不是 `wasm32-wasip1` —— 后者会把
+  `wasi:cli/*`、`wasi:filesystem/*` 带进组件，那是宿主刻意不提供的能力。
+- **凭据**：由宿主从 OS keychain（`secret-tool` / `security`）读取后经 `get-credential` 交给插件；
+  没有 keychain 时退回内存存储并告警，**绝不落盘**。
+- **网络**：`http-get` 只允许 `base_url` 的主机与 `allow_http_hosts` 白名单。
+- **路径**：`entry` 必须是包内相对 `.wasm`，禁止绝对路径与 `..`。
+
+## 发版
+
+**tag 即发版**：推送 tag 后由各仓的 `.github/workflows/release.yml` 校验 → 测试 → 构建 → 创建 Release，
+说明自动汇总「上一基线 → 当前 tag」之间的 PR 与 commits。
+
+| 类型 | tag | 基线 |
+| --- | --- | --- |
+| 预览版 | `vX.Y.Z-preview.N` | 最近的任意 tag；打在 `main`；prerelease |
+| 正式版 | `vX.Y.0` | 上一个正式/补丁版（等于汇总整个预览期） |
+| 补丁版 | `vX.Y.Z`（Z≥1） | 上一个正式/补丁版；要求 `vX.Y.0` 已存在 |
+
+预览号**不得零填充**（`preview.010` 违反 SemVer，会被 `scripts/release-info.sh` 拒绝，
+也会让该版本对 `--update` 不可见）。GitHub 的 Releases 列表按 tag 名字典序展示，
+`preview.10` 排在 `preview.9` 下面是正常的 —— 选版一律按语义化版本比较。
+
+预览版会在对应正式版发布满 14 天后由 `prune-previews` 每日清理。
+
+## 许可证
+
+MIT。见各仓库 `LICENSE`。

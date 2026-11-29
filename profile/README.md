@@ -53,9 +53,9 @@ flowchart LR
 ## 快速开始
 
 **支持平台**：Linux（X11 / Wayland）、Windows 10+、macOS（Intel / Apple Silicon）。
-Release 中的二进制目前覆盖 Linux 与 Windows（macOS 需本地 `cargo build --release`，
-因为本组织暂时分配不到 macOS runner），见
-[panel-host releases](https://github.com/terrazzo-works/panel-host/releases)。
+三个平台的二进制**全部在 GitHub 的 `ubuntu-latest` runner 上交叉编译**：Linux 原生、
+Windows 走 `cargo-xwin`（MSVC CRT/SDK + clang-cl）、macOS 走 `osxcross`（需自备 Apple SDK）。
+见 [panel-host releases](https://github.com/terrazzo-works/panel-host/releases)。
 
 ```bash
 # 1) 宿主（Linux 需要 X11 或 Wayland 会话）

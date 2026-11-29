@@ -45,6 +45,7 @@ flowchart LR
 | [panel-host](https://github.com/terrazzo-works/panel-host) | **宿主**：透明无边框面板窗口、Wasmtime 沙箱、调度器、渲染器、插件配置与凭据 | Rust |
 | [panel-sdk-rust](https://github.com/terrazzo-works/panel-sdk-rust) | **Rust 插件 SDK**：编译期从 WIT 生成绑定，`export_plugin!` 一行导出 | Rust |
 | [panel-examples](https://github.com/terrazzo-works/panel-examples) | **示例插件**：`gotify-inbox`（可配置、走 keychain 凭据） | Rust → Wasm |
+| [.github](https://github.com/terrazzo-works/.github) | 组织主页（就是这个页面） | Markdown |
 
 契约是唯一事实来源：宿主和三套 SDK 的 `DisplayBlock` 都由同一份 WIT 生成，SDK 里**不允许**手写副本。
 `panel-host` 内置 `scripts/sync-wit.sh --check`，vendored WIT 与 `panel-spec` 漂移会直接让 CI 失败。
@@ -78,8 +79,8 @@ cp gotify-inbox/{plugin.json,plugin.wasm} ~/.local/share/terrazzo/plugins/gotify
 
 宿主有两类窗口：
 
-- **管理主界面**（带标题栏，关掉即退出）：管理插件（启用/禁用/配置），创建面板，
-  把面板挂载到桌面，给每个面板分配要展示的插件；
+- **管理主界面**（带标题栏，关掉即退出）：管理插件（启用/禁用/配置），创建面板并**选择面板类型**
+  （轮播 / 堆叠，类型由 `PanelKind` 注册表提供、可扩展），把面板挂载到桌面，给每个面板分配要展示的插件；
 - **桌面面板**（每个面板一个无边框、透明、置顶窗口）：`✥` 编辑模式可拖动、拖拽缩放、调透明度，
   `↻` 刷新；面板可各自轮播自己选中的插件。
 

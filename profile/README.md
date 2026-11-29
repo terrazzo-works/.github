@@ -2,8 +2,8 @@
 
 **一个跨平台的桌面面板宿主，以及围绕它的 WebAssembly 插件生态。**
 
-宿主是一个透明、无边框、置顶的常驻小窗；插件是编译成 WebAssembly 组件的独立程序，
-没有 socket、没有文件系统、没有环境变量 —— 一切特权都经由宿主显式授予。
+宿主由**主界面**（主线程的窗口，管插件与面板）与**桌面面板**（挂到桌面上的插件）组成；插件是编译成
+WebAssembly 组件的独立程序，没有 socket、没有文件系统、没有环境变量 —— 一切特权都经由宿主显式授予。
 
 [![panel-host](https://img.shields.io/github/v/release/terrazzo-works/panel-host?include_prereleases&label=panel-host&color=4b8bbe)](https://github.com/terrazzo-works/panel-host/releases)
 [![panel-spec](https://img.shields.io/github/v/release/terrazzo-works/panel-spec?include_prereleases&label=panel-spec&color=4b8bbe)](https://github.com/terrazzo-works/panel-spec/releases)
@@ -72,20 +72,23 @@ mkdir -p ~/.local/share/terrazzo/plugins/gotify-inbox
 cp gotify-inbox/{plugin.json,plugin.wasm} ~/.local/share/terrazzo/plugins/gotify-inbox/
 ```
 
-面板里点 ⚙ 填 `Gotify Base URL` 与 `Gotify Application Token`。Token 只进 **OS keychain**，
+在主界面插件列表里点「设置」填 `Gotify Base URL` 与 `Gotify Application Token`。Token 只进 **OS keychain**，
 永远不会出现在 `plugin.json`、设置 JSON 或插件源码里。
 
 ## 交互
 
-宿主有两类窗口：
+宿主是**单进程、单事件循环**：主界面属于主线程，面板是同进程里由主界面打开的窗口，
+所以**主界面退出，面板一起退出**。
 
-- **管理主界面**（带标题栏，关掉即退出）：管理插件（启用/禁用/配置），创建面板并**选择面板类型**
-  （轮播 / 堆叠，类型由 `PanelKind` 注册表提供、可扩展），把面板挂载到桌面，给每个面板分配要展示的插件；
-- **桌面面板**（每个面板一个无边框、透明、置顶窗口）：`✥` 编辑模式可拖动、拖拽缩放、调透明度，
-  `↻` 刷新，`—` 最小化，`✕` 关闭（只卸下该面板）；管理窗口还提供「最小化全部 / 隐藏·显示面板 /
-  关闭全部」，因为无边框窗口没有系统标题栏。面板可各自轮播自己选中的插件。
+- **主界面**（带标题栏，关掉即退出）：管理插件（启用/禁用/配置），添加面板并**选择面板类型**
+  （轮播 / 堆叠，类型由 `PanelKind` 注册表提供、可扩展），挂载/取下面板，给每个面板分配插件，
+  以及设置面板**层级**（最上层 / 最下层）与**开机启动 / 静默启动**；
+- **面板**（面板 = 挂上去的插件；每个面板一个无边框、透明窗口）：`✥` 编辑模式可拖动、拖拽缩放、调透明度，
+  `↻` 刷新，`—` 最小化，`✕` 取下该面板；主界面还提供「最小化全部 / 隐藏·显示面板 / 关闭全部」，
+  因为无边框窗口没有系统标题栏。
 
-每个面板是独立的桌面窗口，所以可以同时铺多个——轮播面板与常驻面板能自由组合。
+首次启动只开主界面，**没有默认面板**：所有面板都是用户添加的。尺寸、位置、透明度、层级随面板持久化，
+取下再挂载按保存值重建；Wayland 上客户端拿不到窗口坐标，位置交由合成器决定。
 
 ## 插件模型
 插件是一个 WebAssembly **组件**，只导出一个函数：

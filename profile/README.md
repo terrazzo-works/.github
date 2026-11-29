@@ -20,17 +20,17 @@ flowchart LR
     subgraph Host["panel-host · Rust + Iced 0.14"]
         SCH["scheduler<br/>Unloaded → Running → Idle → Faulted"]
         RT["runtime · Wasmtime 48<br/>每次调用新建 Store"]
-        REN["renderer<br/>DisplayBlock → 控件"]
+        REN["renderer<br/>Node → 控件"]
     end
 
-    SPEC["panel-spec<br/>terrazzo-works:plugin@1.0.0"]
+    SPEC["panel-spec<br/>terrazzo-works:plugin@2.0.0"]
     KC[("OS keychain")]
     NET["HTTP allowlist"]
 
-    G -- "fetch()" --> RT
-    F -- "fetch()" --> RT
+    G -- "render()" --> RT
+    F -- "render()" --> RT
     SCH -- "到期调度" --> RT
-    RT -- "fetched blocks" --> REN
+    RT -- "ui tree" --> REN
     RT -- "get-credential" --> KC
     RT -- "http-get" --> NET
     SPEC -. "wit-bindgen 生成绑定" .-> RT
@@ -41,13 +41,13 @@ flowchart LR
 
 | 仓库 | 内容 | 语言 |
 | --- | --- | --- |
-| [panel-spec](https://github.com/terrazzo-works/panel-spec) | **契约层**：WIT 接口（`terrazzo-works:plugin@1.0.0`）+ `plugin.json` 的 JSON Schema | WIT / JSON Schema |
+| [panel-spec](https://github.com/terrazzo-works/panel-spec) | **契约层**：WIT 接口（`terrazzo-works:plugin@2.0.0`）+ `plugin.json` 的 JSON Schema | WIT / JSON Schema |
 | [panel-host](https://github.com/terrazzo-works/panel-host) | **宿主**：透明无边框面板窗口、Wasmtime 沙箱、调度器、渲染器、插件配置与凭据 | Rust |
 | [panel-sdk-rust](https://github.com/terrazzo-works/panel-sdk-rust) | **Rust 插件 SDK**：编译期从 WIT 生成绑定，`export_plugin!` 一行导出 | Rust |
 | [panel-examples](https://github.com/terrazzo-works/panel-examples) | **示例插件**：`gotify-inbox`（可配置、走 keychain 凭据） | Rust → Wasm |
 | [.github](https://github.com/terrazzo-works/.github) | 组织主页（就是这个页面） | Markdown |
 
-契约是唯一事实来源：宿主和三套 SDK 的 `DisplayBlock` 都由同一份 WIT 生成，SDK 里**不允许**手写副本。
+契约是唯一事实来源：宿主和三套 SDK 的 `Node`/`Ui` 都由同一份 WIT 生成，SDK 里**不允许**手写副本。
 `panel-host` 内置 `scripts/sync-wit.sh --check`，vendored WIT 与 `panel-spec` 漂移会直接让 CI 失败。
 
 ## 快速开始
@@ -101,18 +101,33 @@ world panel-plugin {
 }
 
 interface plugin {
-    use types.{display-block};
-    fetch: func() -> list<display-block>;
+    use types.{ui};
+    render: func() -> ui;
 }
 ```
 
-渲染原语只有三种，样式（颜色、圆角、玻璃质感）由宿主决定：
+`ui` 是**一棵只有一个根节点的树**。因为 WIT 不支持递归类型，嵌套用「扁平 arena + 索引」
+表达：`ui.root` 指向根节点，容器的 `children: list<u32>` 指向子节点索引。
 
-| `display-block` | 语义 |
+```wit
+variant node {
+    text(string), %list(list<string>), badge(badge-view), divider,
+    row(layout), column(layout), grid(grid-layout),   // layout { children, gap, align }
+}
+record ui { root: u32, nodes: list<node> }
+```
+
+| `node` | 语义 |
 | --- | --- |
 | `text(string)` | 文本 |
 | `%list(list<string>)` | 项目符号列表 |
 | `badge(badge-view)` | 状态徽章（`ok` / `warn` / `error`）+ 文案 |
+| `divider` | 水平分隔线 |
+| `row` / `column` / `grid` | 容器，可任意嵌套（`row` → `column` → `grid` …） |
+
+插件**只声明结构**，颜色、圆角、玻璃质感、间距标度全由宿主决定；宿主再把多棵树放进
+面板做二次组合（一个面板可承载一个或多个插件）。`row`/`column`/`grid` 让插件能写出
+真正的仪表盘，而不是只能平铺三条文案。
 
 `plugin.json` 声明插件**需要什么**（从不声明**值**）：
 
@@ -120,7 +135,7 @@ interface plugin {
 {
   "id": "works.terrazzo.gotify-inbox",
   "version": "0.0.1",
-  "api_version": "1.0",
+  "api_version": "2.0",
   "entry": "plugin.wasm",
   "trigger": { "type": "interval", "seconds": 60 },
   "limits": { "memory_mib": 32, "timeout_ms": 5000, "fuel": 200000000 },
@@ -131,7 +146,7 @@ interface plugin {
 
 ## 安全模型
 
-- **每次 `fetch` 一个全新 `Store`**：线性内存、fuel、epoch deadline 全部重新授予，实例用完即弃。
+- **每次 `render` 一个全新 `Store`**：线性内存、fuel、epoch deadline 全部重新授予，实例用完即弃。
 - **三重预算**：`memory_mib`（`StoreLimits`）、`fuel`（指令数）、`timeout_ms`（epoch 中断）。
   触发即进入 `Faulted`，按 1s×2ⁿ（上限 60s）退避重试。
 - **无环境权限**：插件组件只 import `terrazzo-works:plugin/{types,host}`。

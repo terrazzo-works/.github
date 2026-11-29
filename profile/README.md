@@ -52,7 +52,8 @@ flowchart LR
 ## 快速开始
 
 **支持平台**：Linux（X11 / Wayland）、Windows 10+、macOS（Intel / Apple Silicon）。
-每个 Release 都带四个平台的产物与 `.sha256`，见
+Release 中的二进制目前覆盖 Linux 与 Windows（macOS 需本地 `cargo build --release`，
+因为本组织暂时分配不到 macOS runner），见
 [panel-host releases](https://github.com/terrazzo-works/panel-host/releases)。
 
 ```bash

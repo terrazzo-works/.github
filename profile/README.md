@@ -44,7 +44,7 @@ flowchart LR
 | [panel-spec](https://github.com/terrazzo-works/panel-spec) | **契约层**：WIT 接口（`terrazzo-works:plugin@2.0.0`）+ `plugin.json` 的 JSON Schema | WIT / JSON Schema |
 | [panel-host](https://github.com/terrazzo-works/panel-host) | **宿主**：透明无边框面板窗口、Wasmtime 沙箱、调度器、渲染器、插件配置与凭据 | Rust |
 | [panel-sdk-rust](https://github.com/terrazzo-works/panel-sdk-rust) | **Rust 插件 SDK**：编译期从 WIT 生成绑定，`export_plugin!` 一行导出 | Rust |
-| [panel-examples](https://github.com/terrazzo-works/panel-examples) | **示例插件**：`gotify-inbox`（可配置、走 keychain 凭据） | Rust → Wasm |
+| [panel-examples](https://github.com/terrazzo-works/panel-examples) | **示例插件**：`github-status`（`row`/`column`/`grid` 嵌套仪表盘）、`gotify-inbox`（可配置、走 keychain 凭据） | Rust → Wasm |
 | [.github](https://github.com/terrazzo-works/.github) | 组织主页（就是这个页面） | Markdown |
 
 契约是唯一事实来源：宿主和三套 SDK 的 `Node`/`Ui` 都由同一份 WIT 生成，SDK 里**不允许**手写副本。
